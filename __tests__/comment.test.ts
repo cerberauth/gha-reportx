@@ -29,6 +29,7 @@ function reportJson(
     title: string
     severity: string
     url?: string
+    confidence?: string
   }[]
 ): string {
   const bySeverity: Record<string, number> = {}
@@ -62,6 +63,90 @@ describe('comment.ts', () => {
       }
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } as any)
+  })
+
+  it('shows the request proving a finding and the one it was compared to', () => {
+    const body = buildCommentBody(
+      JSON.stringify({
+        metadata: { total: 1 },
+        findings: [
+          {
+            title: 'bypass',
+            severity: 'high',
+            evidence: {
+              request_method: 'GET',
+              request_url: 'https://api.example.com/`admin`',
+              response_status: 200,
+              baseline: {
+                request_method: 'GET',
+                request_url: 'https://api.example.com/other'
+              }
+            }
+          }
+        ]
+      }),
+      { toolName: 'vulnapi' }
+    )
+
+    expect(body).toContain(
+      '- **Request:** `GET https://api.example.com/%60admin%60` → 200'
+    )
+    expect(body).toContain(
+      '- **Compared with:** `GET https://api.example.com/other`\n'
+    )
+  })
+
+  describe('confidence', () => {
+    const url = 'https://example.com'
+
+    it('shows it and sorts by severity, then confidence', () => {
+      const body = buildCommentBody(
+        reportJson([
+          {
+            title: 'a-tentative',
+            severity: 'high',
+            url,
+            confidence: 'tentative'
+          },
+          { title: 'b-unspecified', severity: 'high', url },
+          { title: 'c-firm', severity: 'high', url, confidence: 'firm' },
+          {
+            title: 'd-confirmed',
+            severity: 'high',
+            url,
+            confidence: 'confirmed'
+          },
+          { title: 'e-low', severity: 'low', url, confidence: 'confirmed' }
+        ]),
+        TOOL_OPTIONS
+      )
+
+      expect(body).toContain(
+        '| Endpoint | Severity | Confidence | Vulnerability | Docs |'
+      )
+      expect(body).toContain('| Tentative | a-tentative |')
+      expect(body).toContain('| — | b-unspecified |')
+      expect(body).toContain('- **Confidence:** Firm')
+      const titles = [
+        'd-confirmed',
+        'b-unspecified',
+        'c-firm',
+        'a-tentative',
+        'e-low'
+      ]
+      const positions = titles.map((t) => body.indexOf(t))
+      expect(positions).toEqual([...positions].sort((a, b) => a - b))
+    })
+
+    it('renders a report without it as before', () => {
+      const body = buildCommentBody(
+        reportJson([{ title: 'a', severity: 'high', url }]),
+        TOOL_OPTIONS
+      )
+
+      expect(body).toContain('| Endpoint | Severity | Vulnerability | Docs |')
+      expect(body).not.toContain('Confidence')
+    })
   })
 
   describe('isPullRequestEvent', () => {

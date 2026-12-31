@@ -17,9 +17,15 @@ const SEVERITY_MARKERS: Record<string, string> = {
   info: '⚪'
 }
 
+// reportx's confidence levels, most certain first. A finding without one, from
+// a scanner not reporting it, comes after the confirmed ones.
+const CONFIDENCE_ORDER = ['confirmed', undefined, 'firm', 'tentative']
+
 interface ReportxFinding {
   title: string
   severity: string
+  // confirmed, firm or tentative. Missing means unspecified.
+  confidence?: string
   // active, false_positive, accepted_risk or mitigated. Missing means active.
   status?: string
   url?: string
@@ -36,6 +42,16 @@ interface ReportxFinding {
   references?: string[]
   parameter?: string
   tags?: string[]
+  evidence?: ReportxExchange
+}
+
+// The request and response proving a finding, and the ones they were compared
+// to.
+interface ReportxExchange {
+  request_method?: string
+  request_url?: string
+  response_status?: number
+  baseline?: ReportxExchange
 }
 
 interface ReportxReport {
@@ -120,6 +136,11 @@ function severityRank(severity: string): number {
   return rank === -1 ? SEVERITY_ORDER.length : rank
 }
 
+function confidenceRank(confidence: string | undefined): number {
+  const rank = CONFIDENCE_ORDER.indexOf(confidence || undefined)
+  return rank === -1 ? CONFIDENCE_ORDER.indexOf(undefined) : rank
+}
+
 // Colored severity label, e.g. "🔴 Critical".
 function severityLabel(severity: string): string {
   const marker = SEVERITY_MARKERS[severity]
@@ -136,7 +157,7 @@ function docsUrl(
 }
 
 // Findings grouped by endpoint (findings without one last), each group sorted
-// by severity, worst first.
+// by severity, worst first, then by confidence, most certain first.
 function groupByEndpoint(
   findings: ReportxFinding[]
 ): [string | undefined, ReportxFinding[]][] {
@@ -158,6 +179,7 @@ function groupByEndpoint(
       [...group].sort(
         (a, b) =>
           severityRank(a.severity) - severityRank(b.severity) ||
+          confidenceRank(a.confidence) - confidenceRank(b.confidence) ||
           a.title.localeCompare(b.title)
       )
     ])
@@ -174,20 +196,39 @@ function congratsMessage(toolName: string): string {
 }
 
 // Top-level summary table: one row per finding with just enough to triage
-// (where, how bad, what) plus its docs link, grouped by endpoint and sorted by
-// severity. The endpoint is only shown on the first row of its group. Full
-// detail lives in the `<details>` block below it.
+// (where, how bad, how sure, what) plus its docs link, grouped by endpoint and
+// sorted by severity. The endpoint is only shown on the first row of its group,
+// and the confidence only when the report carries it. Full detail lives in the
+// `<details>` block below it.
 function renderSummaryTable(
   findings: ReportxFinding[],
   options: BuildCommentBodyOptions
 ): string {
+  const withConfidence = findings.some((f) => f.confidence)
   const rows = groupByEndpoint(findings).flatMap(([endpoint, group]) =>
     group.map((f, i) => {
       const endpointCell = i > 0 ? '' : endpoint ? tableCell(endpoint) : '—'
-      return `| ${endpointCell} | ${severityLabel(f.severity)} | ${tableCell(f.title)} | [Docs](${docsUrl(f, options)}) |`
+      const confidenceCell = withConfidence
+        ? ` ${f.confidence ? tableCell(capitalize(f.confidence)) : '—'} |`
+        : ''
+      return `| ${endpointCell} | ${severityLabel(f.severity)} |${confidenceCell} ${tableCell(f.title)} | [Docs](${docsUrl(f, options)}) |`
     })
   )
-  return `| Endpoint | Severity | Vulnerability | Docs |\n| -------- | -------- | ------------- | ---- |\n${rows.join('\n')}`
+  const header = withConfidence
+    ? '| Endpoint | Severity | Confidence | Vulnerability | Docs |\n| -------- | -------- | ---------- | ------------- | ---- |'
+    : '| Endpoint | Severity | Vulnerability | Docs |\n| -------- | -------- | ------------- | ---- |'
+  return `${header}\n${rows.join('\n')}`
+}
+
+// The request line and status of an exchange: headers and bodies stay in the
+// report, out of the pull request.
+function exchangeLine(label: string, exchange?: ReportxExchange): string[] {
+  if (!exchange?.request_method || !exchange.request_url) return []
+  const request = `${exchange.request_method} ${exchange.request_url}`
+  const status = exchange.response_status
+    ? ` → ${exchange.response_status}`
+    : ''
+  return [`- **${label}:** \`${request.replace(/`/g, '%60')}\`${status}`]
 }
 
 // Renders every field reportx reports for a single finding, for the hidden
@@ -197,7 +238,14 @@ function renderFindingDetails(
   options: BuildCommentBodyOptions
 ): string {
   const meta: string[] = [`- **Docs:** ${docsUrl(finding, options)}`]
+  if (finding.confidence) {
+    meta.push(`- **Confidence:** ${capitalize(finding.confidence)}`)
+  }
   if (finding.parameter) meta.push(`- **Parameter:** \`${finding.parameter}\``)
+  meta.push(
+    ...exchangeLine('Request', finding.evidence),
+    ...exchangeLine('Compared with', finding.evidence?.baseline)
+  )
   if (finding.cwe_id) {
     meta.push(
       `- **CWE:** ${finding.cwe_id}${finding.cwe_name ? ` — ${finding.cwe_name}` : ''}`

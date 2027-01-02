@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.1.0](https://github.com/cerberauth/gha-reportx/compare/v1.0.0...v1.1.0) (2027-01-02)
+
+
+### Features
+
+* show finding confidence and proof requests in the PR comment ([8b7de5f](https://github.com/cerberauth/gha-reportx/commit/8b7de5fb4d943276e79d7e7c28949c53c81baf5e))
+* show finding confidence and proof requests in the PR comment ([6a7e904](https://github.com/cerberauth/gha-reportx/commit/6a7e904b173f2e8a526dc18c4f251f7cde7c941e))
+
+
+### Bug Fixes
+
+* publish the package with public access ([17e1744](https://github.com/cerberauth/gha-reportx/commit/17e174435be03cc401b13420cceef9ed41eb6f34))
+* publish the package with public access ([5314718](https://github.com/cerberauth/gha-reportx/commit/53147186ac3d218a1bf8fb5817bcc50403afb82d))
+
 ## 1.0.0 (2026-11-15)
 
 

@@ -69,8 +69,9 @@ the schema) into a PR comment.
   none, followed by a hidden `<details>` block carrying every field reportx
   reports for each finding (description, remediation, CWE, OWASP Top 10, CVSS,
   references, ...). The table has one row per finding (endpoint, severity,
-  vulnerability, docs link), grouped by endpoint and sorted by severity within
-  each endpoint; the details block uses the same grouping. Severities get a
+  vulnerability, docs link), grouped by endpoint and sorted by severity, then
+  confidence, within each endpoint; the details block uses the same grouping. A
+  report carrying `confidence` also gets a column for it. Severities get a
   colored marker (🔴 Critical, 🟠 High, 🟡 Medium, 🔵 Low, ⚪ Info), since
   GitHub comments can't color text. Each finding links to its own docs page
   (`references[0]`, which reportx also uses as the SARIF rule `helpUri`), or to
@@ -89,7 +90,8 @@ the schema) into a PR comment.
   instead of overwriting the others; any string unique per scan works, e.g. the
   scanned target's URL or the job/matrix label. Only `active` findings are
   listed; mitigated findings, accepted risks and false positives are counted in
-  a note instead.
+  a note instead. A finding with evidence shows the request proving it, and the
+  one it was compared to, without headers nor bodies.
 
 - `postScanComment(token: string, body: string): Promise<void>` — creates or
   updates the PR comment carrying `body` (identified by the marker on its first
